@@ -1,8 +1,14 @@
 # LLM Tracing with Langfuse — RAG Pipeline Observability
 
+[![Docker Hub](https://img.shields.io/docker/pulls/omerfsen/llm-tracing-langfuse?logo=docker&label=Docker%20Hub)](https://hub.docker.com/r/omerfsen/llm-tracing-langfuse)
+[![Docker Image](https://img.shields.io/badge/image-omerfsen%2Fllm--tracing--langfuse-blue?logo=docker)](https://hub.docker.com/r/omerfsen/llm-tracing-langfuse)
+[![Python](https://img.shields.io/badge/python-3.14-blue)](https://www.python.org/)
+
 A production-pattern RAG (Retrieval-Augmented Generation) pipeline with full LLM observability via [Langfuse](https://langfuse.com). Every retrieval step, LLM call, and quality metric is traced — giving you the visibility needed to debug, optimise, and evaluate your AI system in production.
 
 Built as a portfolio project demonstrating LLMOps observability practices with Claude as the LLM backbone.
+
+> **Docker Hub:** [hub.docker.com/r/omerfsen/llm-tracing-langfuse](https://hub.docker.com/r/omerfsen/llm-tracing-langfuse)
 
 ## Architecture
 
@@ -12,7 +18,7 @@ Documents
     ▼
 ┌─────────────────────────────────────────────────────────────┐
 │  Ingestion Pipeline                                         │
-│  chunk (500 tokens, 50 overlap) → TF-IDF embed → index     │
+│  chunk (500 tokens, 50 overlap) → TF-IDF embed → index      │
 └───────────────────────────┬─────────────────────────────────┘
                             │
                      InMemoryVectorStore
@@ -23,12 +29,12 @@ Documents
 ┌─────────────────────────────────────────────────────────────┐
 │  RAG Query (fully traced in Langfuse)                       │
 │                                                             │
-│  ┌──────────────┐   ┌──────────────┐   ┌───────────────┐  │
-│  │  retrieval   │──▶│  generation  │──▶│    metrics    │  │
-│  │   (span)     │   │  (generation)│   │   (scores)    │  │
-│  └──────────────┘   └──────────────┘   └───────────────┘  │
+│  ┌──────────────┐   ┌──────────────┐   ┌───────────────┐    │
+│  │  retrieval   │──▶│  generation  │──▶│    metrics    │    │
+│  │   (span)     │   │  (generation)│   │   (scores)    │    │
+│  └──────────────┘   └──────────────┘   └───────────────┘    │
 │                                                             │
-│  Langfuse trace: latency · token costs · quality scores    │
+│  Langfuse trace: latency · token costs · quality scores     │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -102,7 +108,7 @@ Langfuse trace:           https://cloud.langfuse.com/trace/abc123
 
 ## Key Concepts Demonstrated
 
-- **Langfuse tracing** — `trace()`, `span()`, `generation()`, `score()` SDK primitives
+- **Langfuse tracing** — `@observe` decorator, `update_current_generation()`, `score_current_trace()` (v4 SDK)
 - **RAG chunking** — fixed-size chunks with overlap, TF-IDF embeddings for portability
 - **Quality metrics** — context relevance and answer faithfulness without external eval API
 - **Token cost tracking** — input/output token counts logged per generation
@@ -113,7 +119,8 @@ Langfuse trace:           https://cloud.langfuse.com/trace/abc123
 - **[Langfuse](https://langfuse.com)** — LLM observability and evaluation platform
 - **[Anthropic Claude](https://www.anthropic.com)** (claude-sonnet-4-6) — generation
 - **scikit-learn** — TF-IDF embeddings and cosine similarity retrieval
-- **Python 3.11+**
+- **Python 3.14**
+- **Docker** — [omerfsen/llm-tracing-langfuse](https://hub.docker.com/r/omerfsen/llm-tracing-langfuse)
 
 ## Related Articles
 
