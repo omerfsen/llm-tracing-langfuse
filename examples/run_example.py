@@ -109,6 +109,7 @@ if __name__ == "__main__":
         print(f"Langfuse trace:     {result['trace_url']}")
         print()
 
+    pipeline.flush()
     print("=" * 60)
     print("Done. Check your Langfuse dashboard for full traces.")
     print("=" * 60)

@@ -1,5 +1,5 @@
 import os
-from langfuse import Langfuse
+from langfuse import observe, get_client
 from anthropic import Anthropic
 from src.embeddings import InMemoryVectorStore
 from src.metrics import context_relevance_score, answer_faithfulness_score
@@ -9,17 +9,13 @@ MODEL = "claude-sonnet-4-6"
 
 class RagPipeline:
     def __init__(self):
-        self.langfuse = Langfuse(
-            public_key=os.environ.get("LANGFUSE_PUBLIC_KEY", ""),
-            secret_key=os.environ.get("LANGFUSE_SECRET_KEY", ""),
-            host=os.environ.get("LANGFUSE_HOST", "https://cloud.langfuse.com"),
-        )
+        self.langfuse = get_client()
         self.anthropic = Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
         self.vector_store = InMemoryVectorStore()
 
+    @observe(name="ingestion", as_type="span")
     def ingest(self, documents: list[dict]) -> None:
         """Chunk and index documents. Each doc: {'text': str, 'metadata': dict}."""
-        span = self.langfuse.span(name="ingestion")
         chunks = []
         for doc in documents:
             text = doc["text"]
@@ -31,26 +27,21 @@ class RagPipeline:
                     chunks.append({"text": chunk, "metadata": doc.get("metadata", {})})
 
         self.vector_store.add_documents(chunks)
-        span.update(output={"chunks_indexed": len(chunks)})
-        span.end()
+        self.langfuse.update_current_span(
+            output={"chunks_indexed": len(chunks), "docs": len(documents)}
+        )
         print(f"Ingested {len(chunks)} chunks from {len(documents)} documents.")
 
-    def query(self, question: str) -> dict:
-        """Run RAG query with full Langfuse tracing."""
-        trace = self.langfuse.trace(name="rag-query", input={"question": question})
-
-        # --- Retrieval ---
-        retrieval_span = trace.span(name="retrieval", input={"query": question})
-        retrieved_docs = self.vector_store.similarity_search(question, k=3)
-        retrieval_span.update(
-            output={
-                "num_docs": len(retrieved_docs),
-                "top_score": retrieved_docs[0]["score"] if retrieved_docs else 0,
-            }
+    @observe(name="retrieval", as_type="retriever")
+    def _retrieve(self, question: str) -> list[dict]:
+        docs = self.vector_store.similarity_search(question, k=3)
+        self.langfuse.update_current_span(
+            output={"num_docs": len(docs), "top_score": docs[0]["score"] if docs else 0}
         )
-        retrieval_span.end()
+        return docs
 
-        # --- Generation ---
+    @observe(name="claude-generation", as_type="generation")
+    def _generate(self, question: str, retrieved_docs: list[dict]) -> str:
         context = "\n\n".join(
             f"[Source {i+1}] {doc['text']}" for i, doc in enumerate(retrieved_docs)
         )
@@ -60,12 +51,6 @@ class RagPipeline:
         )
         user_message = f"Context:\n{context}\n\nQuestion: {question}"
 
-        generation_span = trace.generation(
-            name="claude-generation",
-            model=MODEL,
-            input=[{"role": "user", "content": user_message}],
-        )
-
         response = self.anthropic.messages.create(
             model=MODEL,
             max_tokens=1024,
@@ -74,26 +59,32 @@ class RagPipeline:
         )
         answer = response.content[0].text
 
-        generation_span.update(
+        self.langfuse.update_current_generation(
+            model=MODEL,
+            input=[{"role": "user", "content": user_message}],
             output=answer,
-            usage={
-                "input": response.usage.input_tokens,
-                "output": response.usage.output_tokens,
-            },
+            usage={"input": response.usage.input_tokens, "output": response.usage.output_tokens},
         )
-        generation_span.end()
+        return answer
 
-        # --- Quality Metrics ---
+    @observe(name="rag-query")
+    def query(self, question: str) -> dict:
+        """Run RAG query with full Langfuse tracing."""
+        self.langfuse.set_current_trace_io(input={"question": question})
+
+        retrieved_docs = self._retrieve(question)
+        answer = self._generate(question, retrieved_docs)
+
         ctx_relevance = context_relevance_score(question, retrieved_docs)
         faithfulness = answer_faithfulness_score(answer, retrieved_docs)
 
-        trace.score(name="context_relevance", value=ctx_relevance)
-        trace.score(name="answer_faithfulness", value=faithfulness)
+        self.langfuse.score_current_trace(name="context_relevance", value=ctx_relevance)
+        self.langfuse.score_current_trace(name="answer_faithfulness", value=faithfulness)
+        self.langfuse.set_current_trace_io(output={"answer": answer, "sources": len(retrieved_docs)})
 
-        trace.update(output={"answer": answer, "sources": len(retrieved_docs)})
-        self.langfuse.flush()
-
-        trace_url = f"{os.environ.get('LANGFUSE_HOST', 'https://cloud.langfuse.com')}/trace/{trace.id}"
+        host = os.environ.get("LANGFUSE_HOST", "https://cloud.langfuse.com")
+        trace_id = self.langfuse.get_current_trace_id()
+        trace_url = self.langfuse.get_trace_url() or f"{host}/trace/{trace_id}"
 
         return {
             "answer": answer,
@@ -104,3 +95,6 @@ class RagPipeline:
             },
             "trace_url": trace_url,
         }
+
+    def flush(self):
+        self.langfuse.flush()
