@@ -63,7 +63,7 @@ class RagPipeline:
             model=MODEL,
             input=[{"role": "user", "content": user_message}],
             output=answer,
-            usage={"input": response.usage.input_tokens, "output": response.usage.output_tokens},
+            usage_details={"input": response.usage.input_tokens, "output": response.usage.output_tokens},
         )
         return answer
 
